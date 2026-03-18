@@ -1,0 +1,117 @@
+# Customer Support Knowledge Base
+
+## NovaDeploy — Frequently Asked Questions
+
+### My deployment is stuck in "Pending" state. What do I do?
+
+A deployment stuck in Pending usually means one of:
+
+1. **A gate is waiting for input.** Check the deployment detail page for any active approval gates or metric gates that haven't resolved. Approval gates require a human to approve; metric gates may be waiting for the evaluation window to pass.
+
+2. **The agent is unreachable.** The NovaDeploy agent runs inside your cluster. Check that the `novadeploy-agent` pod is running: `kubectl get pods -n novadeploy-system`. If it's in CrashLoopBackOff, check the logs: `kubectl logs -n novadeploy-system -l app=novadeploy-agent`.
+
+3. **Resource quota exceeded.** If your cluster has resource quotas set, the new deployment may be pending because there aren't enough resources to schedule the new pods. Check `kubectl describe quota -n [your-namespace]`.
+
+4. **Image pull failure.** The new version's container image may not be accessible. Check pod events: `kubectl describe pod [pod-name] -n [namespace]`.
+
+### How do I trigger a manual rollback?
+
+Via CLI:
+```bash
+novadeploy rollback --env production --service payments-api
+# To roll back to a specific version:
+novadeploy rollback --env production --service payments-api --version 3.1.42
+```
+
+Via Dashboard: Navigate to Services → [Service Name] → Deployment History → select the target version → Rollback.
+
+Rollback typically completes in under 60 seconds. You can monitor progress in the deployment detail view.
+
+### Can I deploy to multiple environments in one command?
+
+Yes. Use deployment pipelines in your `novadeploy.yaml`:
+
+```yaml
+pipeline:
+  stages:
+    - name: staging
+      env: staging
+    - name: production
+      env: production
+      gate:
+        type: approval
+        approvers: ["@platform-team"]
+```
+
+With this configuration, a single `novadeploy deploy` command will deploy to staging, wait for the approval gate, then deploy to production.
+
+### What metrics does NovaDeploy watch for auto-rollback?
+
+Auto-rollback evaluates metrics during each canary step. The default metrics are:
+- **Error rate:** percentage of 5xx responses (threshold: configurable, default 2%)
+- **P99 latency:** 99th percentile response time (threshold: configurable, default 500ms)
+- **Success rate:** inverse of error rate
+
+You can add custom metrics from any Prometheus-compatible source or from NovaMonitor:
+
+```yaml
+autoRollback:
+  enabled: true
+  metrics:
+    - name: error_rate
+      threshold: 1.5   # percent
+    - name: custom/payment_failures_per_minute
+      threshold: 10
+      source: novamonitor
+```
+
+---
+
+## NovaMonitor — Frequently Asked Questions
+
+### My alerts stopped firing. How do I debug this?
+
+1. Check the alert status page in NovaMonitor — is the alert in "Silenced" state? Silences are sometimes set during maintenance and forgotten.
+2. Verify the underlying metric is still being ingested. Go to Metrics Explorer and search for the metric name. If there's no data in the last 15 minutes, the issue is with metric ingestion, not alerting.
+3. Check the alert evaluation log (Alert → History tab) — this shows every time the alert was evaluated and whether it fired or not.
+4. If the metric is present but the alert isn't firing, check the alert condition — the threshold or query may have been modified.
+
+### How do I set up a Slack notification for alerts?
+
+1. Go to Settings → Integrations → Slack
+2. Click "Add workspace" and follow the OAuth flow
+3. Choose which channels to connect (you can connect multiple channels with different routing rules)
+4. In your alert configuration, set the notification channel to your Slack channel under "Routing"
+
+You can use routing rules to send different severity alerts to different channels, e.g. critical alerts to #incidents and warning alerts to #monitoring.
+
+### What's the difference between a metric alert and an anomaly alert?
+
+**Metric alert:** fires when a metric crosses a fixed threshold you define. Simple and predictable. Best for metrics with stable baselines (e.g. "alert if CPU > 90%").
+
+**Anomaly alert:** uses machine learning to detect when a metric behaves unusually relative to its historical pattern. No threshold to set. Best for metrics with variable baselines (e.g. request rate that naturally spikes on weekdays and drops on weekends). Anomaly alerts require at least 2 weeks of historical data to function accurately. Available on Growth plan and above.
+
+---
+
+## NovaVault — Frequently Asked Questions
+
+### A service can't authenticate to NovaVault. What should I check?
+
+1. **Is the Kubernetes service account bound to a NovaVault role?** Check: `vault read auth/kubernetes/role/[role-name]`. The `bound_service_account_names` and `bound_service_account_namespaces` must match your service's service account.
+
+2. **Is the service account token valid?** In newer Kubernetes versions, projected service account tokens expire. Ensure the service's pod template mounts a service account token with an appropriate expiry.
+
+3. **Is the NovaVault agent sidecar running?** If you're using the sidecar injection model, check that the `vault-agent` container is running and not in error state.
+
+4. **Check the NovaVault audit log** for the service's authentication attempts — this will show you whether the auth request is reaching NovaVault and what error it's returning.
+
+### How do I rotate a secret without downtime?
+
+1. Write the new value to NovaVault under a new version: `vault kv put secret/production/api/key value=new-value`
+2. NovaVault keeps all previous versions. The service will pick up the new version on its next secret renewal cycle (default: 5 minutes).
+3. For services using the Kubernetes secret injection (mutating webhook), you'll need to roll the pods to pick up the new secret: `kubectl rollout restart deployment/[service-name]`.
+4. After confirming the new secret is working, you can delete old versions if needed.
+
+### What's the maximum size of a secret value?
+
+64KB per secret value. For secrets larger than this (e.g. large TLS certificate chains), store a reference path and retrieve the actual data from object storage. NovaVault is not designed for large binary storage.

@@ -1,0 +1,31 @@
+{
+  "name": "kb-lite",
+  "version": "1.0.0",
+  "description": "Lightweight local RAG for text files — no Docker, no servers",
+  "type": "module",
+  "scripts": {
+    "ingest": "tsx src/pipeline/ingest.ts",
+    "agent":  "tsx src/agent/cli.ts",
+    "status": "tsx src/pipeline/status.ts"
+  },
+  "dependencies": {
+    "openai": "^4.47.0",
+    "vectordb": "^0.4.20",
+    "@lancedb/lancedb": "^0.6.0",
+    "apache-arrow": "^15.0.0",
+    "pdf-parse": "^1.1.1",
+    "mammoth": "^1.7.0",
+    "xlsx": "^0.18.5",
+    "cheerio": "^1.0.0",
+    "marked": "^9.0.0",
+    "glob": "^10.4.0",
+    "dotenv": "^16.4.0",
+    "chokidar": "^3.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/pdf-parse": "^1.1.0",
+    "tsx": "^4.7.0",
+    "typescript": "^5.4.0"
+  }
+}
